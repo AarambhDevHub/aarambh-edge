@@ -1,0 +1,149 @@
+# The whole system in containers.
+#
+#   cp deploy/.env.example deploy/.env      # then set JWT_SECRET and INTERNAL_TOKEN
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up --build
+#
+# Only the two proxies (and the admin dashboard, on localhost) are published.
+# Services and UIs are reachable only on the internal network, through the edge.
+
+x-common: &common
+  restart: unless-stopped
+  networks: [edge]
+
+x-service-env: &service-env
+  BIND: 0.0.0.0
+  RUST_LOG: info
+
+x-build: &build
+  context: ..
+  dockerfile: deploy/Dockerfile
+
+services:
+  # ---- control plane ----
+  control:
+    <<: *common
+    build: { <<: *build, target: edge-control }
+    image: aarambh-edge/edge-control:${EDGE_TAG:-latest}
+    environment:
+      BIND: 0.0.0.0:9000
+      CONTROL_ADDR: control:9000
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in deploy/.env}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in deploy/.env}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-aarambh123}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      REGISTRY_SEED: /app/config/registry.json
+      # Admin changes (slot switches, enable/disable) survive restarts in this volume.
+      REGISTRY_FILE: /data/registry.json
+      RUST_LOG: info
+    volumes:
+      - ./registry.compose.json:/app/config/registry.json:ro
+      - control-data:/data
+    ports:
+      - "127.0.0.1:9000:9000"   # dashboard at http://127.0.0.1:9000/admin
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  # ---- data plane: two proxies, one per lane ----
+  proxy-frontend:
+    <<: *common
+    build: { <<: *build, target: edge-proxy }
+    image: aarambh-edge/edge-proxy:${EDGE_TAG:-latest}
+    command: ["--lane", "frontend", "--instance", "proxy-frontend"]
+    environment: &proxy-env
+      EDGE_LISTEN: 0.0.0.0:8080
+      CONTROL_URL: http://control:9000
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in deploy/.env}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?set INTERNAL_TOKEN in deploy/.env}
+      RUST_LOG: info,pingora_core=warn
+    depends_on:
+      control: { condition: service_healthy }
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  proxy-api:
+    <<: *common
+    build: { <<: *build, target: edge-proxy }
+    image: aarambh-edge/edge-proxy:${EDGE_TAG:-latest}
+    command: ["--lane", "api", "--instance", "proxy-api"]
+    environment:
+      <<: *proxy-env
+      EDGE_LISTEN: 0.0.0.0:8090
+      # Browser origins that may call the API lane with cookies. Put your real site here.
+      CORS_ORIGINS: http://127.0.0.1:8080,http://localhost:8080
+    depends_on:
+      control: { condition: service_healthy }
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  # ---- frontend lane upstreams (stand-ins; swap in your real Leptos app images) ----
+  ui-shell:
+    <<: *common
+    build: { <<: *build, target: ui-stub }
+    image: aarambh-edge/ui-stub:${EDGE_TAG:-latest}
+    command: ["shell", "--port", "4100"]
+    environment: *service-env
+  ui-orders:
+    <<: *common
+    image: aarambh-edge/ui-stub:${EDGE_TAG:-latest}
+    command: ["app", "orders", "--port", "4101", "--label", "Orders", "--icon", "📦", "--min-role", "Viewer", "--order", "1", "--description", "Orders list and detail"]
+    environment: *service-env
+  ui-analytics:
+    <<: *common
+    image: aarambh-edge/ui-stub:${EDGE_TAG:-latest}
+    command: ["app", "analytics", "--port", "4102", "--label", "Analytics", "--icon", "📈", "--min-role", "Manager", "--order", "2", "--description", "Charts and live numbers"]
+    environment: *service-env
+  ui-users:
+    <<: *common
+    image: aarambh-edge/ui-stub:${EDGE_TAG:-latest}
+    command: ["app", "users", "--port", "4103", "--label", "Users", "--icon", "👥", "--min-role", "Admin", "--order", "3", "--description", "Users and roles"]
+    environment: *service-env
+
+  # ---- api lane upstreams: blue (live) and green (idle) copies of each service ----
+  orders-svc-blue:
+    <<: *common
+    build: { <<: *build, target: orders-svc }
+    image: aarambh-edge/orders-svc:${EDGE_TAG:-latest}
+    environment: { <<: *service-env, PORT: "9101", SLOT: blue, INSTANCE: orders-svc-blue }
+  orders-svc-green:
+    <<: *common
+    image: aarambh-edge/orders-svc:${EDGE_TAG:-latest}
+    environment: { <<: *service-env, PORT: "9201", SLOT: green, INSTANCE: orders-svc-green }
+
+  analytics-svc-blue:
+    <<: *common
+    build: { <<: *build, target: analytics-svc }
+    image: aarambh-edge/analytics-svc:${EDGE_TAG:-latest}
+    environment: { <<: *service-env, PORT: "9102", SLOT: blue, INSTANCE: analytics-svc-blue }
+  analytics-svc-green:
+    <<: *common
+    image: aarambh-edge/analytics-svc:${EDGE_TAG:-latest}
+    environment: { <<: *service-env, PORT: "9202", SLOT: green, INSTANCE: analytics-svc-green }
+
+  users-svc-blue:
+    <<: *common
+    build: { <<: *build, target: users-svc }
+    image: aarambh-edge/users-svc:${EDGE_TAG:-latest}
+    environment: { <<: *service-env, PORT: "9103", SLOT: blue, INSTANCE: users-svc-blue }
+  users-svc-green:
+    <<: *common
+    image: aarambh-edge/users-svc:${EDGE_TAG:-latest}
+    environment: { <<: *service-env, PORT: "9203", SLOT: green, INSTANCE: users-svc-green }
+
+networks:
+  edge: {}
+
+volumes:
+  control-data: {}

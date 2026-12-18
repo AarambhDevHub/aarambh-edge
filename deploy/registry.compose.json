@@ -1,0 +1,104 @@
+{
+  "services": [
+    {
+      "name": "shell",
+      "lane": "frontend",
+      "kind": "shell",
+      "prefix": "/",
+      "auth": "optional",
+      "timeout_ms": 10000,
+      "retry": 1,
+      "blue": [
+        "ui-shell:4100"
+      ],
+      "health_path": "/"
+    },
+    {
+      "name": "orders",
+      "lane": "frontend",
+      "kind": "app",
+      "prefix": "/apps/orders",
+      "min_role": "Viewer",
+      "timeout_ms": 10000,
+      "retry": 1,
+      "blue": [
+        "ui-orders:4101"
+      ],
+      "health_path": "/apps/orders/manifest.json"
+    },
+    {
+      "name": "analytics",
+      "lane": "frontend",
+      "kind": "app",
+      "prefix": "/apps/analytics",
+      "min_role": "Manager",
+      "timeout_ms": 10000,
+      "retry": 1,
+      "blue": [
+        "ui-analytics:4102"
+      ],
+      "health_path": "/apps/analytics/manifest.json"
+    },
+    {
+      "name": "users",
+      "lane": "frontend",
+      "kind": "app",
+      "prefix": "/apps/users",
+      "min_role": "Admin",
+      "timeout_ms": 10000,
+      "retry": 1,
+      "blue": [
+        "ui-users:4103"
+      ],
+      "health_path": "/apps/users/manifest.json"
+    },
+    {
+      "name": "orders-svc",
+      "lane": "api",
+      "kind": "service",
+      "prefix": "/api/orders",
+      "min_role": "Viewer",
+      "timeout_ms": 3000,
+      "retry": 1,
+      "active": "blue",
+      "blue": [
+        "orders-svc-blue:9101"
+      ],
+      "green": [
+        "orders-svc-green:9201"
+      ]
+    },
+    {
+      "name": "analytics-svc",
+      "lane": "api",
+      "kind": "service",
+      "prefix": "/api/analytics",
+      "min_role": "Manager",
+      "timeout_ms": 3000,
+      "retry": 1,
+      "active": "blue",
+      "blue": [
+        "analytics-svc-blue:9102"
+      ],
+      "green": [
+        "analytics-svc-green:9202"
+      ]
+    },
+    {
+      "name": "users-svc",
+      "lane": "api",
+      "kind": "service",
+      "prefix": "/api/users",
+      "min_role": "Admin",
+      "timeout_ms": 3000,
+      "retry": 1,
+      "active": "blue",
+      "blue": [
+        "users-svc-blue:9103"
+      ],
+      "green": [
+        "users-svc-green:9203"
+      ]
+    }
+  ]
+}

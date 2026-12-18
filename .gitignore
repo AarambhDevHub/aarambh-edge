@@ -1,0 +1,6 @@
+/target
+/data
+*.pid
+*.log
+.env
+.run*/

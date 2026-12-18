@@ -1,0 +1,13 @@
+[package]
+name = "edge-types"
+description = "Types shared by the Aarambh Edge control plane, data plane and services."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

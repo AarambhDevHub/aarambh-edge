@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__LABEL__ app (stub)</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.4rem; }
+  a { color: #2563eb; }
+  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
+  th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid #8884; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .8rem; margin-top: .8rem; }
+  .stat { border: 1px solid #8886; border-radius: 12px; padding: .8rem 1rem; }
+  .stat b { display: block; font-size: 1.5rem; }
+  .meta { opacity: .75; font-size: .88rem; margin-top: 1rem; }
+  .err { color: #dc2626; }
+  code { opacity: .85; }
+</style>
+<header>
+  <h1>__ICON__ __LABEL__</h1>
+  <a href="/">← All apps</a>
+</header>
+<p class="meta">This page was served by <code>__SERVED_BY__</code>. The data below is fetched from the
+  backend through the API lane at <code id="base"></code>.</p>
+<div id="out">Loading…</div>
+<p class="meta" id="trace"></p>
+<script>
+  const NAME = "__NAME__";
+  const API = location.protocol + "//" + location.hostname + ":__API_PORT__";
+  document.getElementById("base").textContent = API;
+  const money = (cents) => "$" + (cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2 });
+  const out = document.getElementById("out");
+
+  function table(columns, rows) {
+    const t = document.createElement("table");
+    const head = t.createTHead().insertRow();
+    for (const c of columns) { const th = document.createElement("th"); th.textContent = c.title; head.append(th); }
+    const body = t.createTBody();
+    for (const row of rows) {
+      const tr = body.insertRow();
+      for (const c of columns) tr.insertCell().textContent = c.value(row);
+    }
+    return t;
+  }
+  function stats(pairs) {
+    const wrap = document.createElement("div");
+    wrap.className = "stats";
+    for (const [label, value] of pairs) {
+      const d = document.createElement("div"); d.className = "stat";
+      const b = document.createElement("b"); b.textContent = value;
+      d.append(b, label);
+      wrap.append(d);
+    }
+    return wrap;
+  }
+  const views = {
+    orders: { path: "/api/orders", render: (rows) => table([
+      { title: "Id", value: (o) => o.id }, { title: "Customer", value: (o) => o.customer },
+      { title: "Item", value: (o) => o.item }, { title: "Amount", value: (o) => money(o.amount_cents) },
+      { title: "Status", value: (o) => o.status }], rows) },
+    analytics: { path: "/api/analytics/summary", render: (s) => stats([
+      ["Total orders", s.total_orders], ["Revenue", money(s.revenue_cents)],
+      ["Average order", money(s.average_order_cents)], ["Active users", s.active_users]]) },
+    users: { path: "/api/users", render: (rows) => table([
+      { title: "Id", value: (u) => u.id }, { title: "Name", value: (u) => u.name },
+      { title: "Email", value: (u) => u.email }, { title: "Role", value: (u) => u.role }], rows) },
+  };
+
+  async function load() {
+    const view = views[NAME];
+    if (!view) { out.textContent = "No demo data for this app."; return; }
+    try {
+      const res = await fetch(API + view.path, { credentials: "include" });
+      document.getElementById("trace").textContent =
+        "API answered with " + res.status + (res.headers.get("x-served-by") ? ", served by " + res.headers.get("x-served-by") : "") + ".";
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        out.className = "err";
+        out.textContent = (res.status === 401 ? "Not signed in. " : "") + (body.error || body.message || "Request failed (" + res.status + ")");
+        return;
+      }
+      out.replaceChildren(view.render(await res.json()));
+    } catch (e) {
+      out.className = "err";
+      out.textContent = "Could not reach the API lane at " + API + ". Is it running?";
+    }
+  }
+  load();
+</script>

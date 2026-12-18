@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Aarambh Edge</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { display: grid; place-items: center; min-height: 100vh; margin: 0; background: Canvas; color: CanvasText; }
+  form { width: min(22rem, 90vw); display: grid; gap: .8rem; padding: 1.6rem; border: 1px solid #8884; border-radius: 12px; }
+  h1 { margin: 0 0 .2rem; font-size: 1.3rem; }
+  input, button { font: inherit; padding: .55rem .7rem; border-radius: 8px; border: 1px solid #8886; }
+  button { background: #2563eb; color: white; border: 0; cursor: pointer; }
+  #err { color: #dc2626; min-height: 1.2em; margin: 0; font-size: .9rem; }
+  small { opacity: .7; }
+  .quick { display: grid; gap: .5rem; }
+  .quick button { background: transparent; color: inherit; border: 1px solid #2563eb; }
+  .quick button:hover { background: #2563eb; color: white; }
+  hr { width: 100%; border: 0; border-top: 1px solid #8884; margin: .2rem 0; }
+</style>
+<form id="f">
+  <h1>Aarambh Edge</h1>
+  <div class="quick">
+    <button type="button" data-email="admin@aarambh.dev">Sign in as Admin</button>
+    <button type="button" data-email="manager@aarambh.dev">Sign in as Manager</button>
+    <button type="button" data-email="viewer@aarambh.dev">Sign in as Viewer</button>
+  </div>
+  <small>Admin sees 3 apps, Manager 2, Viewer 1.</small>
+  <hr>
+  <small>Or type credentials:</small>
+  <input id="email" type="email" value="admin@aarambh.dev" autocomplete="username" required>
+  <input id="password" type="password" value="aarambh123" autocomplete="current-password" required>
+  <button>Sign in</button>
+  <p id="err" role="alert"></p>
+</form>
+<script>
+  const params = new URLSearchParams(location.search);
+  const next = params.get("next");
+  // Only follow same-site paths, never "//host" or "https://..."
+  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  const DEMO_PASSWORD = "aarambh123";
+  async function signIn(email, password) {
+    const err = document.getElementById("err");
+    err.textContent = "";
+    const res = await fetch("/api/login", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-requested-with": "aarambh-console" },
+      body: JSON.stringify({ email, password }),
+    });
+    if (res.ok) location.href = safeNext;
+    else err.textContent = res.status === 429 ? "Too many attempts, wait a moment." : "Wrong email or password.";
+  }
+  document.querySelectorAll(".quick button").forEach((b) =>
+    b.addEventListener("click", () => signIn(b.dataset.email, DEMO_PASSWORD)));
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    signIn(document.getElementById("email").value, document.getElementById("password").value);
+  });
+</script>

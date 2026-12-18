@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aarambh Edge shell (stub)</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 46rem; margin: 2.5rem auto; padding: 0 1rem; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.4rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .8rem; margin-top: 1.5rem; }
+  a.card { display: block; padding: 1rem; border: 1px solid #8886; border-radius: 12px; text-decoration: none; color: inherit; }
+  a.card:hover { border-color: #2563eb; }
+  .icon { font-size: 1.6rem; }
+  .desc { opacity: .7; font-size: .9rem; }
+  button { font: inherit; padding: .4rem .8rem; border-radius: 8px; border: 1px solid #8886; background: transparent; color: inherit; cursor: pointer; }
+  code { opacity: .8; }
+</style>
+<header>
+  <h1>Aarambh Edge</h1>
+  <div><span id="who"></span> <button id="out" hidden>Sign out</button></div>
+</header>
+<p>Apps you may open (the list comes from <code>/api/apps</code>, filtered by your role):</p>
+<div class="grid" id="apps"></div>
+<script>
+  const csrf = { "x-requested-with": "aarambh-console" };
+  async function load() {
+    const me = await fetch("/api/me");
+    if (!me.ok) { location.href = "/login?next=" + encodeURIComponent(location.pathname); return; }
+    const user = await me.json();
+    document.getElementById("who").textContent = user.email + " (" + user.role + ")";
+    document.getElementById("out").hidden = false;
+    const apps = await (await fetch("/api/apps")).json();
+    const grid = document.getElementById("apps");
+    for (const app of apps) {
+      const a = document.createElement("a");
+      a.className = "card";
+      a.href = app.base_path;
+      const icon = document.createElement("div"); icon.className = "icon"; icon.textContent = app.icon;
+      const name = document.createElement("strong"); name.textContent = app.label;
+      const desc = document.createElement("div"); desc.className = "desc"; desc.textContent = app.description;
+      a.append(icon, name, desc);
+      grid.append(a);
+    }
+  }
+  document.getElementById("out").addEventListener("click", async () => {
+    await fetch("/api/logout", { method: "POST", headers: csrf });
+    location.href = "/login";
+  });
+  load();
+</script>

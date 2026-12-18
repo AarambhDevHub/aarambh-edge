@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/edge-types","crates/edge-jwt","crates/svc-kit","services/orders-svc","services/analytics-svc","services/users-svc","services/ui-stub","edge-control","edge-proxy"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.89"
+
+[workspace.dependencies]
+# Internal crates.
+edge-types = { path = "crates/edge-types" }
+edge-jwt = { path = "crates/edge-jwt" }
+svc-kit = { path = "crates/svc-kit" }
+
+# Data plane: Pingora (pinned to the latest release at the time of writing).
+pingora = { version = "0.9.1", default-features = false, features = ["proxy", "lb"] }
+async-trait = "0.1"
+arc-swap = "1"
+pingora-limits = "0.9.1"
+
+# Control plane and services: Axum.
+axum = "0.8"
+axum-extra = { version = "0.12", features = ["cookie"] }
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["trace", "set-header"] }
+http-body-util = "0.1"
+
+# Auth.
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+argon2 = "0.6"
+time = "0.3"
+
+# Shared plumbing.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive", "env"] }
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+uuid = { version = "1", features = ["v4"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aarambh Edge admin</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e8eaf0; --mute:#9aa3b2; --ok:#3ecf8e; --bad:#ff5d5d; --warn:#f5b942; --accent:#ff7a3d; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f7f9; --panel:#fff; --line:#dde1e8; --text:#15181e; --mute:#5b6472; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:1rem; padding:1rem 1.25rem; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  h1 { font-size:1.1rem; margin:0; } h1 span { color:var(--accent); }
+  main { max-width:1100px; margin:0 auto; padding:1.25rem; display:grid; gap:1.25rem; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:1rem 1.1rem; }
+  h2 { font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; color:var(--mute); margin:0 0 .75rem; }
+  table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:.5rem .4rem; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:.75rem; color:var(--mute); font-weight:600; } tr:last-child td { border-bottom:0; }
+  code { font:13px ui-monospace, monospace; }
+  .dot { display:inline-block; width:.6rem; height:.6rem; border-radius:50%; margin-right:.35rem; background:var(--mute); }
+  .up { background:var(--ok); } .down { background:var(--bad); }
+  .pill { font-size:.72rem; padding:.1rem .5rem; border-radius:99px; border:1px solid var(--line); color:var(--mute); }
+  .pill.on { color:var(--ok); border-color:var(--ok); } .pill.off { color:var(--bad); border-color:var(--bad); } .pill.slot { color:var(--accent); border-color:var(--accent); }
+  button { font:inherit; font-size:.8rem; padding:.3rem .65rem; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); cursor:pointer; }
+  button:hover { border-color:var(--accent); } button.primary { background:var(--accent); border-color:var(--accent); color:#111; font-weight:600; }
+  input { font:inherit; padding:.45rem .6rem; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); }
+  .row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; } .mute { color:var(--mute); } .err { color:var(--bad); min-height:1.2em; }
+  .slotline { margin:.15rem 0; } .members { display:block; }
+  #login { max-width:380px; margin:3rem auto; } #login form { display:grid; gap:.6rem; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Aarambh <span>Edge</span> admin</h1>
+  <span class="mute" id="who"></span>
+  <span style="flex:1"></span>
+  <span class="mute" id="stamp"></span>
+  <button id="logout" hidden>Log out</button>
+</header>
+
+<div id="login" hidden>
+  <section>
+    <h2>Sign in as an administrator</h2>
+    <form id="loginForm">
+      <input id="email" type="email" value="admin@aarambh.dev" autocomplete="username" required>
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="primary" type="submit">Sign in</button>
+      <div class="err" id="loginErr"></div>
+    </form>
+  </section>
+</div>
+
+<main id="app" hidden>
+  <section>
+    <h2>Proxies</h2>
+    <table><thead><tr><th>Lane</th><th>Instance</th><th>Route table</th><th>Last report</th></tr></thead><tbody id="proxies"></tbody></table>
+    <p class="mute" id="noProxies" hidden>No proxy has reported yet. Start one with <code>--lane frontend</code> or <code>--lane api</code>.</p>
+  </section>
+  <section>
+    <h2>Services <span class="mute" id="regv"></span></h2>
+    <div class="err" id="err"></div>
+    <table><thead><tr><th>Service</th><th>Lane</th><th>Prefix</th><th>Status</th><th>Pools</th><th>Actions</th></tr></thead><tbody id="services"></tbody></table>
+  </section>
+</main>
+
+<script>
+const CSRF = { 'x-requested-with': 'aarambh-console' };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let timer = null;
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method, credentials: 'same-origin',
+    headers: { ...(method === 'GET' ? {} : CSRF), ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || res.statusText), { status: res.status });
+  return data;
+}
+
+function member(addr, slot, active, health) {
+  const state = !active ? 'idle' : health[addr] === undefined ? 'unknown' : health[addr] ? 'up' : 'down';
+  const cls = state === 'up' ? 'up' : state === 'down' ? 'down' : '';
+  return `<code class="members"><span class="dot ${cls}" title="${state}"></span>${esc(addr)}</code>`;
+}
+
+function render(data) {
+  $('regv').textContent = 'registry v' + data.registry_version;
+  $('proxies').innerHTML = data.proxies.map((p) => `<tr>
+    <td><b>${esc(p.lane)}</b></td><td><code>${esc(p.instance)}</code></td><td>v${p.table_version}</td>
+    <td><span class="pill ${p.stale ? 'off' : 'on'}">${p.stale ? 'stale' : 'live'}</span> ${p.age_secs.toFixed(1)}s ago</td></tr>`).join('');
+  $('noProxies').hidden = data.proxies.length > 0;
+  $('services').innerHTML = data.services.map((s) => {
+    const switchable = s.kind === 'service';
+    const slots = ['blue', 'green'].map((slot) => {
+      const active = s.active === slot;
+      const list = (s[slot] || []);
+      return `<div class="slotline"><span class="pill ${active ? 'slot' : ''}">${slot}${active ? ' (active)' : ''}</span>
+        ${list.length ? list.map((m) => member(m, slot, active, s.health)).join('') : '<span class="mute"> empty</span>'}</div>`;
+    }).join('');
+    const other = s.active === 'blue' ? 'green' : 'blue';
+    return `<tr>
+      <td><b>${esc(s.name)}</b><div class="mute">${esc(s.kind)}</div></td>
+      <td>${esc(s.lane)}</td><td><code>${esc(s.prefix)}</code><div class="mute">${esc(s.auth)} - ${esc(s.min_role)}+</div></td>
+      <td><span class="pill ${s.enabled ? 'on' : 'off'}">${s.enabled ? 'enabled' : 'disabled'}</span></td>
+      <td>${slots}</td>
+      <td><div class="row">
+        <button data-act="toggle" data-name="${esc(s.name)}" data-enabled="${!s.enabled}">${s.enabled ? 'Disable' : 'Enable'}</button>
+        ${switchable ? `<button class="primary" data-act="slot" data-name="${esc(s.name)}" data-slot="${other}">Switch to ${other}</button>` : ''}
+        <button data-act="members" data-name="${esc(s.name)}" data-slot="${other}">Edit ${other} pool</button>
+      </div></td></tr>`;
+  }).join('');
+}
+
+async function refresh() {
+  try {
+    render(await api('GET', '/admin/api/services'));
+    $('stamp').textContent = 'updated ' + new Date().toLocaleTimeString();
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) showLogin(); else $('err').textContent = e.message;
+  }
+}
+
+function showApp(user) {
+  $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false;
+  $('who').textContent = user.name + ' (' + user.role + ')';
+  refresh(); clearInterval(timer); timer = setInterval(refresh, 2000);
+}
+function showLogin() {
+  clearInterval(timer); $('app').hidden = true; $('logout').hidden = true; $('login').hidden = false; $('who').textContent = '';
+}
+
+$('loginForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault(); $('loginErr').textContent = '';
+  try {
+    const user = await api('POST', '/api/login', { email: $('email').value, password: $('password').value });
+    if (user.role !== 'Admin') { $('loginErr').textContent = 'This page is for administrators.'; await api('POST', '/api/logout'); return; }
+    showApp(user);
+  } catch (e) { $('loginErr').textContent = e.message; }
+});
+$('logout').addEventListener('click', async () => { await api('POST', '/api/logout'); showLogin(); });
+
+$('services').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('button'); if (!btn) return;
+  const { act, name, slot, enabled } = btn.dataset; $('err').textContent = '';
+  try {
+    if (act === 'toggle') await api('POST', `/admin/api/services/${name}/enabled`, { enabled: enabled === 'true' });
+    if (act === 'slot') await api('POST', `/admin/api/services/${name}/slot`, { slot });
+    if (act === 'members') {
+      const text = prompt(`Members of the ${slot} pool of ${name} (comma separated host:port, empty clears it):`);
+      if (text === null) return;
+      const members = text.split(',').map((m) => m.trim()).filter(Boolean);
+      await api('PUT', `/admin/api/services/${name}/pool/${slot}`, { members });
+    }
+    refresh();
+  } catch (e) { $('err').textContent = e.message; }
+});
+
+(async () => {
+  try { const me = await api('GET', '/api/me'); me.role === 'Admin' ? showApp(me) : showLogin(); } catch { showLogin(); }
+})();
+</script>
+</body>
+</html>
