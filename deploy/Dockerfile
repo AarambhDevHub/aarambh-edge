@@ -7,6 +7,10 @@
 # Targets: edge-proxy, edge-control, orders-svc, analytics-svc, users-svc, ui-stub
 
 FROM rust:1-bookworm AS builder
+# libz-ng-sys (pulled in by Pingora) builds zlib-ng with CMake.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends cmake \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 # The cache mounts keep the registry and target dir between builds. Only /out is kept in the layer.
